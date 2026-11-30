@@ -9,7 +9,7 @@
     return new Promise(function (ok, no) {
       var url = URL.createObjectURL(file), img = new Image();
       img.onload = function () {
-        var max = 2400, sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        var max = 3200, sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
         var c = document.createElement('canvas');
         c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
@@ -40,13 +40,31 @@
       } catch (e) { /* jsQR par chalo */ }
     }
     if (!window.jsQR) return null;
-    var widths = [canvas.width, 1600, 1100, 800].filter(function (w, i, a) { return w <= canvas.width && a.indexOf(w) === i; });
-    for (var i = 0; i < widths.length; i++) {
-      var c = widths[i] === canvas.width ? canvas : scaled(canvas, widths[i]);
+    function tryQR(c) {
       var d = c.getContext('2d').getImageData(0, 0, c.width, c.height);
       var r = window.jsQR(d.data, c.width, c.height, { inversionAttempts: 'dontInvert' });
-      if (r && r.data) return r.data;
+      return r && r.data ? r.data : null;
+    }
+    var widths = [Math.min(canvas.width, 1800), 1200, 800].filter(function (w, i, a) { return w <= canvas.width && a.indexOf(w) === i; });
+    for (var i = 0; i < widths.length; i++) {
+      var hit = tryQR(widths[i] === canvas.width ? canvas : scaled(canvas, widths[i]));
+      if (hit) return hit;
       await new Promise(function (ok) { setTimeout(ok, 0); });
+    }
+    // QR chhota ho to photo ke tukde (tiles) karke zoom karke dhoondho
+    var grids = [2, 3];
+    for (var g = 0; g < grids.length; g++) {
+      var n = grids[g], tw = canvas.width / n, th = canvas.height / n;
+      for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) {
+        var ox = Math.max(0, x * tw - tw * 0.25), oy = Math.max(0, y * th - th * 0.25);
+        var cw = Math.min(canvas.width - ox, tw * 1.5), ch = Math.min(canvas.height - oy, th * 1.5);
+        var sc = Math.min(3, 1400 / Math.max(cw, ch)), t = document.createElement('canvas');
+        t.width = Math.round(cw * sc); t.height = Math.round(ch * sc);
+        var tx = t.getContext('2d'); tx.imageSmoothingEnabled = sc < 1; tx.drawImage(canvas, ox, oy, cw, ch, 0, 0, t.width, t.height);
+        var h2 = tryQR(t);
+        if (h2) return h2;
+        await new Promise(function (ok) { setTimeout(ok, 0); });
+      }
     }
     return null;
   }

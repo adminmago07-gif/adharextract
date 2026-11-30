@@ -3,8 +3,29 @@
   'use strict';
 
   /* ---------- helpers ---------- */
+  // har line ko columns mein todo (OCR 3+ space chhodta hai jab do column ho)
   function linesOf(text) {
-    return String(text || '').split(/\r?\n/).map(function (l) { return l.replace(/[|_~`"“”]+/g, ' ').replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+    var out = [];
+    String(text || '').split(/\r?\n/).forEach(function (l) {
+      l.replace(/[|_~`"“”!]+/g, '   ').split(/\s{3,}/).forEach(function (seg) {
+        seg = seg.replace(/\s+/g, ' ').replace(/^[\s:;.,\-]+|[\s:;,\-]+$/g, '').trim();
+        if (seg) out.push(seg);
+      });
+    });
+    return out;
+  }
+  var NAME_STOP = /(GOVERNMENT|GOVEMMENT|GOVT|INDIA|AADHAAR|UNIQUE|AUTHORITY|IDENTIFICATION|ADDRESS|DOB|BIRTH|MALE|FEMALE|ENROL|INCOME|TAX|DEPARTMENT|PERMANENT|ACCOUNT|NUMBER|CARD|SIGNATURE|FATHER|NAME|DATE|ISSUE|DOWNLOAD|VID)/i;
+  // asli naam jaisa? 1-5 shabd, har shabd Title Case ya ALL CAPS, koi junk nahi
+  function nameScore(seg) {
+    if (!nameLike(seg) || NAME_STOP.test(seg)) return 0;
+    var w = seg.replace(/[.']/g, ' ').trim().split(/\s+/);
+    if (w.length > 5) return 0;
+    var ok = w.every(function (x) { return /^[A-Z][a-z]+$/.test(x) || /^[A-Z]+$/.test(x); });
+    if (!ok) return 0;
+    var long = w.filter(function (x) { return x.length >= 3; });
+    if (!long.length || long.join('').length < 4) return 0;
+    if (w.filter(function (x) { return x.length <= 2; }).length > 1) return 0;
+    return long.join('').length + (w.length >= 2 ? 5 : 0);
   }
   function normDate(s) {
     var m = String(s || '').match(/(\d{1,2})\s?[\/\-.]\s?(\d{1,2})\s?[\/\-.]\s?(\d{4})/);
@@ -28,20 +49,27 @@
   function tidyName(l) {
     return String(l || '').replace(/[^A-Za-z .']/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
   }
+  // junk OCR segment pehchaano: zyada shabd asli lagne chahiye
+  function looksReal(seg) {
+    var w = seg.split(/[\s,]+/).filter(Boolean);
+    var good = w.filter(function (x) { return /^\d{1,6}$/.test(x) || /^[A-Z][a-z]{2,}$/.test(x) || /^[A-Z]{3,}$/.test(x) || /^[a-z]{3,}$/.test(x) || /^[A-Z]{1,3}[\/\-]?\d*$/.test(x) || /^(-|\/)$/.test(x); });
+    return w.length && good.length / w.length >= 0.6;
+  }
   function titleish(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
 
   // label ke baad wali value: usi line mein (label ke baad) ya agli line mein
-  function afterLabel(lines, labelRe, stopRe) {
+  function afterLabel(lines, labelRe, stopRe, valid) {
+    valid = valid || function (v) { return v.length >= 2; };
     for (var i = 0; i < lines.length; i++) {
       var m = lines[i].match(labelRe);
       if (!m) continue;
       var rest = lines[i].slice(m.index + m[0].length).replace(/^[\s:;.\-–=]+/, '');
       if (stopRe) { var s = rest.search(stopRe); if (s >= 0) rest = rest.slice(0, s); }
       rest = rest.trim();
-      if (rest.length >= 2) return rest;
+      if (valid(rest)) return rest;
       var nxt = lines[i + 1] || '';
       if (stopRe) { var s2 = nxt.search(stopRe); if (s2 === 0) continue; if (s2 > 0) nxt = nxt.slice(0, s2); }
-      if (nxt.trim().length >= 2) return nxt.trim();
+      if (valid(nxt.trim())) return nxt.trim();
     }
     return '';
   }
@@ -98,7 +126,9 @@
   function parseAadhaar(text) {
     var L = linesOf(text), r = { name: '', dob: '', gender: '', aadhaar: '', co: '', address: '', pincode: '' };
     // Aadhaar number (VID wali line chhod ke)
-    for (var i = 0; i < L.length; i++) {
+    var mk = String(text).match(/[Xx×*]{4}\s?[Xx×*]{4}\s?(\d{4})(?!\s?\d)/);
+    if (mk) r.aadhaar = 'XXXX XXXX ' + mk[1];
+    for (var i = 0; i < L.length && !r.aadhaar; i++) {
       if (/VID/i.test(L[i])) continue;
       var m = L[i].replace(/[Oo]/g, '0').match(/(?:^|\D)(\d{4})\s?(\d{4})\s?(\d{4})(?!\s?\d)/);
       if (m) { r.aadhaar = 'XXXX XXXX ' + m[3]; break; }
@@ -119,8 +149,10 @@
     if (gm) r.gender = /FEMALE|महिला/i.test(gm[1]) ? 'FEMALE' : /TRANS/i.test(gm[1]) ? 'TRANSGENDER' : 'MALE';
     // Naam: DOB line ke upar wali English line
     if (dobIdx > 0) {
-      for (var k = dobIdx - 1; k >= Math.max(0, dobIdx - 3); k--) {
-        if (nameLike(L[k]) && !/(GOVERNMENT|INDIA|AADHAAR|UNIQUE|AUTHORITY|FATHER|ENROL)/i.test(L[k])) { r.name = tidyName(L[k]); break; }
+      var best = 0;
+      for (var k = dobIdx - 1; k >= Math.max(0, dobIdx - 6); k--) {
+        var sc = nameScore(L[k]);
+        if (sc > best) { best = sc; r.name = tidyName(L[k]); }
       }
     }
     // Back side: C/O + Address + Pincode
@@ -130,11 +162,13 @@
     for (i = 0; i < L.length; i++) if (/Address|पता/i.test(L[i])) { ai = i; if (/Address/i.test(L[i])) break; }
     if (ai >= 0) {
       var parts = [];
-      for (i = ai; i < L.length && parts.length < 6; i++) {
+      for (i = ai; i < L.length && parts.length < 6 && i < ai + 12; i++) {
         var line = L[i].replace(/^.*?(Address|पता)\s*[:.]?\s*/i, '');
         line = line.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim();
-        if (line.length > 2) parts.push(line);
-        if (/\b\d{6}\b/.test(L[i])) break;
+        var hasPin = /\b\d{6}\b/.test(line);
+        if (hasPin) line = line.slice(0, line.search(/\b\d{6}\b/) + 6);
+        if (line.length > 3 && !/(DOB|Birth|MALE|FEMALE|VID|Government|Aadhaar)/i.test(line) && looksReal(line)) parts.push(line);
+        if (hasPin) break;
       }
       r.address = parts.join(', ').replace(/^[CSDW]\s?\/\s?O\s*[:.]?\s*[^,]*,\s*/i, '').replace(/\s*,\s*,/g, ',');
     }
@@ -167,12 +201,16 @@
     var ds = allDates(text); if (ds.length) r.dob = ds[0];
     // Naye PAN: "Name" label ke neeche naam, "Father's Name" ke neeche pita
     var stop = /(Father|Date of Birth|Signature)/i;
-    var nm = afterLabel(L, /(^|\/|\s)Name\b(?![^\n]*Father)/i, stop);
-    var fl = afterLabel(L, /Father'?s?\s*Name|पिता/i, /(Date of Birth|Signature|\d{2}\/\d{2})/i);
+    var isName = function (v) { return nameScore(v) > 0; };
+    var nm = afterLabel(L, /(^|\/|\s)Name\b(?![^\n]*Father)/i, stop, isName);
+    var fl = afterLabel(L, /Father'?s?\s*Name/i, /(Date of Birth|Signature|\d{2}\/\d{2})/i, isName) || afterLabel(L, /पिता/, null, isName);
     if (nm && nameLike(nm) && !PAN_SKIP.test(nm)) r.name = tidyName(nm);
     if (fl && nameLike(fl) && !PAN_SKIP.test(fl)) r.father = tidyName(fl);
-    if (!r.name || !r.father) { // Purane PAN: upar se pehli do English naam lines
-      var cands = L.filter(function (l) { return nameLike(l) && !PAN_SKIP.test(l) && l.replace(/[^A-Za-z]/g, '').length >= 4 && l === l.toUpperCase(); });
+    if (!r.name || !r.father) { // Purane PAN: header aur DOB ke beech ki naam lines
+      var from = 0, to = L.length;
+      for (var a = 0; a < L.length; a++) { if (/(INCOME|DEPARTMENT|GOVT|INDIA)/i.test(L[a])) from = a + 1; else if (from) break; }
+      for (var b = from; b < L.length; b++) if (normDate(L[b]) || /Permanent|Account/i.test(L[b])) { to = b; break; }
+      var cands = L.slice(from, to).filter(function (l) { return nameScore(l) && l === l.toUpperCase(); });
       if (!r.name && cands[0]) r.name = tidyName(cands[0]);
       if (!r.father) { var c2 = cands.filter(function (c) { return tidyName(c) !== r.name; })[0]; if (c2) r.father = tidyName(c2); }
     }
