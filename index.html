@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a2540">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DocScan">
+<title>DocScan</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- Setup: sirf tab jab config.js mein API_URL nahi hai -->
+<section id="v-setup" class="screen center" hidden>
+  <div class="box">
+    <h1>DocScan setup</h1>
+    <p class="mute">Google Apps Script ka Web App URL daalein (ek baar). Behtar hai ise <code>config.js</code> mein daal dein taaki employees ko ye screen na dikhe.</p>
+    <form id="setupForm">
+      <label class="f"><span>Web App URL</span><input id="setupUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" required></label>
+      <button class="btn main wide" type="submit">Save karo</button>
+      <p class="status" id="setupStatus" role="status"></p>
+    </form>
+  </div>
+</section>
+
+<!-- Login -->
+<section id="v-login" class="screen center" hidden>
+  <div class="box login">
+    <img src="icons/icon-192.png" alt="" class="logo">
+    <h1>PIN daalein</h1>
+    <div class="dots" id="dots" aria-live="polite"></div>
+    <div class="pad" id="pad">
+      <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+      <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+      <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+      <button type="button" data-k="del" aria-label="Mitao">⌫</button><button type="button" data-k="0">0</button><button type="button" data-k="ok" class="ok" aria-label="Login">✓</button>
+    </div>
+    <p class="status" id="loginStatus" role="status"></p>
+  </div>
+</section>
+
+<!-- Main app -->
+<section id="v-app" class="screen" hidden>
+  <header class="bar">
+    <div><b>DocScan</b> <span id="who" class="mute"></span></div>
+    <div class="barBtns">
+      <button type="button" class="link" id="installBtn" hidden>Install</button>
+      <button type="button" class="link" id="logoutBtn">Logout</button>
+    </div>
+  </header>
+  <div id="banner" class="banner" hidden></div>
+
+  <main class="main">
+    <!-- SCAN -->
+    <div class="tab" id="t-scan">
+      <h2>Nayi entry</h2>
+      <div class="seg" id="typeSeg" role="group" aria-label="Document type">
+        <button type="button" data-t="aadhaar" aria-pressed="true">Aadhaar</button>
+        <button type="button" data-t="pan" aria-pressed="false">PAN</button>
+        <button type="button" data-t="rc" aria-pressed="false">RC (chip card)</button>
+      </div>
+      <div class="card">
+        <p class="mute small" id="photoHint"></p>
+        <div class="btns">
+          <button type="button" class="btn main" id="camBtn">📷 Camera</button>
+          <button type="button" class="btn" id="galBtn">Gallery se</button>
+        </div>
+        <input type="file" id="camInput" accept="image/*" capture="environment" hidden>
+        <input type="file" id="galInput" accept="image/*" hidden>
+        <div class="thumbs" id="thumbs"></div>
+        <p class="status" id="scanStatus" role="status"></p>
+        <div class="prog" id="prog" hidden><i id="progBar"></i></div>
+      </div>
+      <form class="card" id="entryForm" autocomplete="off">
+        <label class="f"><span>Employee ka naam / ID</span><input id="e_employee" required></label>
+        <div id="entryFields"></div>
+        <div class="btns">
+          <button class="btn main" type="submit" id="saveBtn">Save karo</button>
+          <button class="btn" type="button" id="resetBtn">Saaf karo</button>
+        </div>
+        <p class="status" id="saveStatus" role="status"></p>
+      </form>
+    </div>
+
+    <!-- SEARCH -->
+    <div class="tab" id="t-search" hidden>
+      <h2>Search</h2>
+      <form class="card" id="searchForm">
+        <label class="f"><span>Kuch bhi likhein: naam, PAN, gaadi number, last 4 Aadhaar, date…</span>
+          <input id="q" type="search" placeholder="jaise MH12AB1234 ya Rahul"></label>
+        <div class="row">
+          <select id="qType" aria-label="Document type">
+            <option value="">Sab documents</option><option value="aadhaar">Aadhaar</option><option value="pan">PAN</option><option value="rc">RC</option>
+          </select>
+          <button class="btn main" type="submit">Search</button>
+        </div>
+      </form>
+      <p class="status" id="searchStatus" role="status"></p>
+      <div id="results"></div>
+    </div>
+
+    <!-- USERS (admin) -->
+    <div class="tab" id="t-users" hidden>
+      <h2>Users</h2>
+      <div class="btns"><button class="btn main" type="button" id="newUserBtn">+ Naya user</button></div>
+      <p class="status" id="usersStatus" role="status"></p>
+      <div id="userList"></div>
+    </div>
+
+    <!-- SETTINGS (admin) -->
+    <div class="tab" id="t-settings" hidden>
+      <h2>Settings</h2>
+      <form class="card" id="setForm">
+        <label class="f"><span>Google Sheet ka link (jahan data save hoga)</span>
+          <input id="sheetUrl" type="url" placeholder="https://docs.google.com/spreadsheets/d/..."></label>
+        <p class="small mute" id="sheetNow"></p>
+        <label class="check"><input type="checkbox" id="seeAll"> Users sabka data search kar sakein (band ho to sirf apni entries)</label>
+        <div class="btns"><button class="btn main" type="submit">Save karo</button></div>
+        <p class="status" id="setStatus" role="status"></p>
+      </form>
+      <div class="card small mute">
+        <p><b>Server URL:</b> <span id="apiNow"></span></p>
+        <button class="btn" type="button" id="resetApi">Server URL badlo</button>
+      </div>
+    </div>
+  </main>
+
+  <nav class="nav" id="nav">
+    <button type="button" data-tab="scan" aria-current="page">Scan</button>
+    <button type="button" data-tab="search">Search</button>
+    <button type="button" data-tab="users" class="adm">Users</button>
+    <button type="button" data-tab="settings" class="adm">Settings</button>
+  </nav>
+</section>
+
+<!-- Modal -->
+<div class="modal" id="modal" hidden>
+  <form class="sheet" id="modalForm" autocomplete="off">
+    <h3 id="modalTitle"></h3>
+    <div id="modalBody"></div>
+    <p class="status" id="modalStatus" role="status"></p>
+    <div class="btns">
+      <button class="btn main" type="submit">Save karo</button>
+      <button class="btn" type="button" id="modalClose">Band karo</button>
+    </div>
+  </form>
+</div>
+
+<script src="config.js"></script>
+<script src="vendor/pako.min.js"></script>
+<script src="vendor/jsQR.js"></script>
+<script src="vendor/tesseract.min.js"></script>
+<script src="parsers.js"></script>
+<script src="scanner.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
