@@ -1,5 +1,5 @@
 /* DocScan service worker: app offline khulta hai, OCR files ek baar download hokar cache mein rehti hain. */
-var VERSION = 'docscan-v2';
+var VERSION = 'docscan-v3';
 var SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'scanner.js', 'parsers.js', 'config.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   'vendor/tesseract.min.js', 'vendor/jsQR.js', 'vendor/pako.min.js'];

@@ -40,6 +40,10 @@
       <button type="button" data-k="del" aria-label="Mitao">⌫</button><button type="button" data-k="0">0</button><button type="button" data-k="ok" class="ok" aria-label="Login">✓</button>
     </div>
     <p class="status" id="loginStatus" role="status"></p>
+    <div id="installBox" hidden>
+      <button type="button" class="btn wide" id="installBtn2">📲 Phone par app install karein</button>
+      <p class="small mute" id="installTip" hidden></p>
+    </div>
   </div>
 </section>
 
@@ -70,7 +74,7 @@
           <button type="button" class="btn" id="galBtn">Gallery se</button>
         </div>
         <input type="file" id="camInput" accept="image/*" capture="environment" hidden>
-        <input type="file" id="galInput" accept="image/*" hidden>
+        <input type="file" id="galInput" accept="image/*" multiple hidden>
         <div class="thumbs" id="thumbs"></div>
         <p class="status" id="scanStatus" role="status"></p>
         <div class="prog" id="prog" hidden><i id="progBar"></i></div>
@@ -118,14 +122,9 @@
         <label class="f"><span>Google Sheet ka link (jahan data save hoga)</span>
           <input id="sheetUrl" type="url" placeholder="https://docs.google.com/spreadsheets/d/..."></label>
         <p class="small mute" id="sheetNow"></p>
-        <label class="check"><input type="checkbox" id="seeAll"> Users sabka data search kar sakein (band ho to sirf apni entries)</label>
         <div class="btns"><button class="btn main" type="submit">Save karo</button></div>
         <p class="status" id="setStatus" role="status"></p>
       </form>
-      <div class="card small mute">
-        <p><b>Server URL:</b> <span id="apiNow"></span></p>
-        <button class="btn" type="button" id="resetApi">Server URL badlo</button>
-      </div>
     </div>
   </main>
 

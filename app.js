@@ -156,7 +156,11 @@
   $('camBtn').addEventListener('click', function () { $('camInput').click(); });
   $('galBtn').addEventListener('click', function () { $('galInput').click(); });
   ['camInput', 'galInput'].forEach(function (id) {
-    $(id).addEventListener('change', function (e) { var f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) processPhoto(f); });
+    $(id).addEventListener('change', async function (e) {
+      var files = Array.from(e.target.files || []); e.target.value = '';
+      if (files.length + S.photos.length > 3) say('scanStatus', 'Ek entry mein 3 photo tak. Pehli ' + Math.max(0, 3 - S.photos.length) + ' le rahe hain.', 'err');
+      for (var i = 0; i < files.length && S.photos.length < 3; i++) await processPhoto(files[i]);
+    });
   });
 
   function setProg(p) { $('prog').hidden = p == null; $('progBar').style.width = Math.round((p || 0) * 100) + '%'; }
@@ -311,7 +315,9 @@
   function drawUsers() {
     $('userList').innerHTML = users.map(function (u, i) {
       return '<article class="res"><div class="hd"><div><span class="tag' + (u.active ? '' : ' off') + '">' + (u.role === 'admin' ? 'Admin' : 'User') + '</span><span class="tt">' + esc(u.name) + '</span>' +
-        (u.active ? '' : ' <span class="mute small">(band)</span>') + '</div><button type="button" class="btn sm" data-u="' + i + '">Edit</button></div></article>';
+        (u.active ? '' : ' <span class="mute small">(band)</span>') + '</div><button type="button" class="btn sm" data-u="' + i + '">Edit</button></div>' +
+        '<p class="small mute" style="margin:6px 0 0">' + (u.role === 'admin' ? 'Sab kuch kar sakta hai' :
+          (u.seeAll ? 'Sabka data search' : 'Sirf apna data search') + ' · ' + (u.editAnytime ? 'Apni entry kabhi bhi edit' : 'Sirf aaj ki apni entry edit')) + '</p></article>';
     }).join('') || '<div class="empty">Koi user nahi.</div>';
   }
   function userForm(u) {
@@ -319,6 +325,9 @@
     return '<label class="f"><span>Naam</span><input id="u_name" value="' + esc(u.name) + '" required></label>' +
       '<label class="f"><span>PIN (4–6 digit)' + (u.id ? ' — khaali chhodein to purana PIN rahega' : '') + '</span><input id="u_pin" inputmode="numeric" pattern="\\d{4,6}" maxlength="6" autocomplete="off"></label>' +
       '<label class="f"><span>Role</span><select id="u_role"><option value="user"' + (u.role === 'user' ? ' selected' : '') + '>User (entry + aaj ki entry edit)</option><option value="admin"' + (u.role === 'admin' ? ' selected' : '') + '>Admin (sab kuch)</option></select></label>' +
+      '<div id="u_perms"><p class="small mute" style="margin:4px 0">Permission (sirf User ke liye; Admin sab kar sakta hai):</p>' +
+      '<label class="check"><input type="checkbox" id="u_seeAll"' + (u.seeAll ? ' checked' : '') + '> Sabka data search kar sake (band ho to sirf apni entries)</label>' +
+      '<label class="check"><input type="checkbox" id="u_editAny"' + (u.editAnytime ? ' checked' : '') + '> Apni entry kabhi bhi edit kar sake (band ho to sirf usi din)</label></div>' +
       '<label class="check"><input type="checkbox" id="u_active"' + (u.active ? ' checked' : '') + '> Active (band karne par user login nahi kar payega)</label>';
   }
   function saveUserFrom(id) {
@@ -326,28 +335,27 @@
       var p = $('u_pin').value.trim();
       if (p && !/^\d{4,6}$/.test(p)) throw new Error('PIN 4 se 6 digit ka hona chahiye');
       if (!id && !p) throw new Error('Naye user ke liye PIN daalein');
-      await api('saveUser', { user: { id: id, name: $('u_name').value.trim(), pin: p || null, role: $('u_role').value, active: $('u_active').checked } });
+      await api('saveUser', { user: { id: id, name: $('u_name').value.trim(), pin: p || null, role: $('u_role').value, active: $('u_active').checked, seeAll: $('u_seeAll').checked, editAnytime: $('u_editAny').checked } });
       if (id === S.user.id && p) banner('');
       await loadUsers(); say('usersStatus', 'Save ho gaya.', 'ok');
     };
   }
-  $('newUserBtn').addEventListener('click', function () { openModal('Naya user', userForm(), saveUserFrom(null)); });
+  function permsToggle() { var r = $('u_role'); if (!r) return; var f = function () { $('u_perms').hidden = r.value === 'admin'; }; r.addEventListener('change', f); f(); }
+  $('newUserBtn').addEventListener('click', function () { openModal('Naya user', userForm(), saveUserFrom(null)); permsToggle(); });
   $('userList').addEventListener('click', function (e) {
     var b = e.target.closest('[data-u]'); if (!b) return;
     var u = users[+b.dataset.u];
-    openModal('User edit: ' + u.name, userForm(u), saveUserFrom(u.id));
+    openModal('User edit: ' + u.name, userForm(u), saveUserFrom(u.id)); permsToggle();
   });
 
   /* ---------------- settings (admin) ---------------- */
   function drawSettings(s) {
     $('sheetUrl').value = s.sheetUrl || '';
-    $('seeAll').checked = !!s.userSeeAll;
     var now = $('sheetNow'); now.textContent = '';
     if (s.sheetUrl) {
       now.append('Abhi: ' + (s.sheetName ? s.sheetName + ' — ' : ''));
       var a = document.createElement('a'); a.href = s.sheetUrl; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Sheet kholo'; now.append(a);
     } else now.textContent = 'Abhi koi sheet set nahi hai. Bina sheet ke entries save nahi hongi.';
-    $('apiNow').textContent = apiUrl();
   }
   async function loadSettings() {
     say('setStatus', 'Load ho raha hai…');
@@ -360,20 +368,31 @@
     if (!url) { say('setStatus', 'Sheet ka link daalein', 'err'); return; }
     say('setStatus', 'Sheet check kar rahe hain…');
     try {
-      var d = await api('saveSettings', { settings: { sheetUrl: url, userSeeAll: $('seeAll').checked } });
+      var d = await api('saveSettings', { settings: { sheetUrl: url } });
       S.settings = d.settings; drawSettings(d.settings);
       say('setStatus', 'Save ho gaya. Sheet mein Aadhaar, PAN, RC tabs ban gaye.', 'ok');
     } catch (err) { say('setStatus', err.message, 'err'); }
   });
-  $('resetApi').addEventListener('click', function () {
-    if (window.DOCSCAN_CONFIG && window.DOCSCAN_CONFIG.API_URL) { say('setStatus', 'Server URL config.js mein set hai; wahan badlein.', 'err'); return; }
-    store.set('docscan_api', null); logout(); show('v-setup');
-  });
 
   /* ---------------- PWA install ---------------- */
   var deferred = null;
+  var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  var ua = navigator.userAgent || '';
+  var isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  var inApp = /WhatsApp|FBAN|FBAV|Instagram|Line\/|Telegram|; wv\)/i.test(ua);
+  $('installBox').hidden = standalone;
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferred = e; $('installBtn').hidden = false; });
-  $('installBtn').addEventListener('click', async function () { if (!deferred) return; deferred.prompt(); await deferred.userChoice; deferred = null; $('installBtn').hidden = true; });
+  window.addEventListener('appinstalled', function () { $('installBox').hidden = true; $('installBtn').hidden = true; });
+  async function install() {
+    var tip = $('installTip');
+    if (deferred) { deferred.prompt(); await deferred.userChoice; deferred = null; $('installBtn').hidden = true; return; }
+    tip.hidden = false;
+    if (inApp) tip.textContent = 'Ye link WhatsApp/app ke andar khula hai, yahan install nahi hota. Upar ⋮ menu mein "Open in Chrome" (iPhone par "Open in Safari") dabayein, phir install karein.';
+    else if (isIOS) tip.textContent = 'iPhone: Safari mein neeche Share button (⬆️ wala dabba) dabayein, phir "Add to Home Screen" chunein.';
+    else tip.textContent = 'Chrome mein upar right ⋮ menu dabayein, phir "Install app" ya "Add to Home screen" chunein. Option na dikhe to page ek baar refresh karke 10 second ruk kar dobara try karein.';
+  }
+  $('installBtn').addEventListener('click', install);
+  $('installBtn2').addEventListener('click', install);
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(function () {});
   }

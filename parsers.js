@@ -53,7 +53,7 @@
   function looksReal(seg) {
     var w = seg.split(/[\s,]+/).filter(Boolean);
     var good = w.filter(function (x) { return /^\d{1,6}$/.test(x) || /^[A-Z][a-z]{2,}$/.test(x) || /^[A-Z]{3,}$/.test(x) || /^[a-z]{3,}$/.test(x) || /^[A-Z]{1,3}[\/\-]?\d*$/.test(x) || /^(-|\/)$/.test(x); });
-    return w.length && good.length / w.length >= 0.6;
+    return w.length && good.length / w.length >= 0.75;
   }
   function titleish(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
 
@@ -167,7 +167,12 @@
         line = line.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim();
         var hasPin = /\b\d{6}\b/.test(line);
         if (hasPin) line = line.slice(0, line.search(/\b\d{6}\b/) + 6);
-        if (line.length > 3 && !/(DOB|Birth|MALE|FEMALE|VID|Government|Aadhaar)/i.test(line) && looksReal(line)) parts.push(line);
+        line = line.replace(/(^|,)\s*[CSDW]\s?\/\s?O\s*[:.]?\s*[^,]*(,|$)/i, '$1');
+        line = line.split(',').map(function (part) {
+          part = part.split(/\s+/).filter(function (t) { return t && !/[^A-Za-z0-9\/\-.]/.test(t); }).join(' ').trim();
+          return looksReal(part) ? part : '';
+        }).filter(function (x) { return x.length > 1; }).join(', ');
+        if (line.length > 3 && !/(DOB|Birth|MALE|FEMALE|VID|Government|Aadhaar)/i.test(line)) parts.push(line);
         if (hasPin) break;
       }
       r.address = parts.join(', ').replace(/^[CSDW]\s?\/\s?O\s*[:.]?\s*[^,]*,\s*/i, '').replace(/\s*,\s*,/g, ',');
